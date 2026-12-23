@@ -9,6 +9,9 @@ logs remain available through existing CLI commands.
 ## Flow and layout
 
 - A workspace sidebar lists profiles and offers a new-profile action.
+- Quick start suggests discovered Spring Boot application, Java test, and Node
+  start/dev/test tasks. Choosing one prefills a new profile; it never writes a
+  profile until the user saves it.
 - The editor groups configuration into general settings, environment, and
   arguments. Task IDs remain visible to disambiguate similar task names.
 - Environment values start masked; the user can reveal an individual value.

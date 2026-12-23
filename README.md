@@ -221,7 +221,10 @@ ldr run agent-api-local
 For a visual editor, run `ldr ui` from the project. LDR opens a browser at a
 loopback-only address; keep the terminal open while editing and press Ctrl+C to
 stop the local server. Create a profile from a discovered task, or select an
-existing one to edit environment files, variables, and arguments. Save it, then
+existing one to edit environment files, variables, and arguments. Quick start
+suggests discovered Spring Boot run, Java test, and Node start/dev/test tasks;
+select one to prefill a new profile. Node suggestions appear only when the
+corresponding script is present. Save the profile, then
 run it with `ldr run <profile-name>` or `ldr start <profile-name>`.
 
 The editor masks environment values on screen, but profile files still contain

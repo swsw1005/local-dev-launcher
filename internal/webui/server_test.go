@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/swsw1005/local-dev-launcher/internal/domain"
 	"github.com/swsw1005/local-dev-launcher/internal/profile"
 	"github.com/swsw1005/local-dev-launcher/internal/state"
 )
@@ -87,5 +88,32 @@ func TestProfileEditorSecurityAndSave(t *testing.T) {
 	w = request("POST", "/api/profile", s.token, "", saveRequest{Profile: p, New: true})
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("invalid name: %d", w.Code)
+	}
+}
+
+func TestSuggestedTasksUseOnlyDiscoveredCommonCommands(t *testing.T) {
+	tasks := []domain.Task{
+		{ID: "gradle.api.bootRun", Adapter: "gradle", Name: "bootRun"},
+		{ID: "gradle.api.test", Adapter: "gradle", Name: "test"},
+		{ID: "maven.api.spring-boot.run", Adapter: "maven", Name: "spring-boot:run"},
+		{ID: "maven.api.test", Adapter: "maven", Name: "test"},
+		{ID: "node.web.start", Adapter: "node", Name: "start"},
+		{ID: "node.web.dev", Adapter: "node", Name: "dev"},
+		{ID: "node.web.test", Adapter: "node", Name: "test"},
+		{ID: "node.web.build", Adapter: "node", Name: "build"},
+		{ID: "make.root.test", Adapter: "make", Name: "test"},
+	}
+	got := suggestedTasks(tasks)
+	want := []string{"Spring Boot application", "Java tests", "Spring Boot application", "Java tests", "Node start", "Node development", "Node tests"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d suggestions: %#v", len(got), got)
+	}
+	for i, label := range want {
+		if got[i].Label != label || got[i].Task.ID != tasks[i].ID {
+			t.Errorf("suggestion %d = %#v", i, got[i])
+		}
+	}
+	if got := suggestedTasks(nil); len(got) != 0 {
+		t.Fatalf("empty tasks: %#v", got)
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/swsw1005/local-dev-launcher/internal/discovery"
+	"github.com/swsw1005/local-dev-launcher/internal/domain"
 	"github.com/swsw1005/local-dev-launcher/internal/profile"
 	"github.com/swsw1005/local-dev-launcher/internal/state"
 )
@@ -176,7 +177,7 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 			}
 			entries = append(entries, entry{p, revision(b)})
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"project": filepath.Base(s.root), "tasks": result.Tasks, "profiles": entries})
+		_ = json.NewEncoder(w).Encode(map[string]any{"project": filepath.Base(s.root), "tasks": result.Tasks, "profiles": entries, "suggestions": suggestedTasks(result.Tasks)})
 	case r.URL.Path == "/api/profile" && r.Method == http.MethodPost:
 		var req saveRequest
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
@@ -268,4 +269,33 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 	default:
 		fail(404, "Not found")
 	}
+}
+
+type suggestedTask struct {
+	Task  domain.Task `json:"task"`
+	Label string      `json:"label"`
+}
+
+// suggestedTasks recommends only commands actually discovered in the project.
+func suggestedTasks(tasks []domain.Task) []suggestedTask {
+	suggestions := make([]suggestedTask, 0)
+	for _, task := range tasks {
+		label := ""
+		switch {
+		case task.Adapter == "gradle" && task.Name == "bootRun", task.Adapter == "maven" && task.Name == "spring-boot:run":
+			label = "Spring Boot application"
+		case (task.Adapter == "gradle" || task.Adapter == "maven") && task.Name == "test":
+			label = "Java tests"
+		case task.Adapter == "node" && task.Name == "start":
+			label = "Node start"
+		case task.Adapter == "node" && task.Name == "dev":
+			label = "Node development"
+		case task.Adapter == "node" && task.Name == "test":
+			label = "Node tests"
+		}
+		if label != "" {
+			suggestions = append(suggestions, suggestedTask{Task: task, Label: label})
+		}
+	}
+	return suggestions
 }
