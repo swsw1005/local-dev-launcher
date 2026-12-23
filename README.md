@@ -218,6 +218,19 @@ ldr profile show agent-api-local
 ldr run agent-api-local
 ```
 
+For a visual editor, run `ldr ui` from the project. LDR opens a browser at a
+loopback-only address; keep the terminal open while editing and press Ctrl+C to
+stop the local server. Create a profile from a discovered task, or select an
+existing one to edit environment files, variables, and arguments. Save it, then
+run it with `ldr run <profile-name>` or `ldr start <profile-name>`.
+
+The editor masks environment values on screen, but profile files still contain
+plain text; keep `.ldr/` out of version control. Saving rewrites the profile in
+LDR's supported format, so custom comments and unsupported fields are not
+preserved. External changes made after opening a profile are detected on save;
+reload the page before editing it again. The editor does not currently run tasks
+or display their logs.
+
 Profiles live in `.ldr/profiles/`, survive discovery refreshes, and extend the
 base task rather than duplicating its command. Profile TOML supports
 `env_from = [".env.local"]`, `[env]` overrides, and `[args]` `prepend` and

@@ -146,7 +146,7 @@ func TestHelpAndVersion(t *testing.T) {
 	if err := app.Run(context.Background(), []string{"--help"}, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Usage:") {
+	if !strings.Contains(out.String(), "Usage:") || !strings.Contains(out.String(), "AI agents and scripts:") || !strings.Contains(out.String(), "ldr list --json") {
 		t.Fatalf("help = %q", out.String())
 	}
 	out.Reset()

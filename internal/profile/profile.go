@@ -97,7 +97,7 @@ func Load(path string) (Profile, error) {
 	profile := Profile{Env: map[string]string{}}
 	section := ""
 	for number, rawLine := range strings.Split(string(contents), "\n") {
-		line := strings.TrimSpace(strings.SplitN(rawLine, "#", 2)[0])
+		line := strings.TrimSpace(stripComment(rawLine))
 		if line == "" {
 			continue
 		}
@@ -158,6 +158,29 @@ func Load(path string) (Profile, error) {
 		return Profile{}, fmt.Errorf("invalid profile %s", path)
 	}
 	return profile, nil
+}
+
+// stripComment preserves hash characters inside quoted TOML values.
+func stripComment(line string) string {
+	inString, escaped := false, false
+	for i, c := range line {
+		if escaped {
+			escaped = false
+			continue
+		}
+		if inString && c == '\\' {
+			escaped = true
+			continue
+		}
+		if c == '"' {
+			inString = !inString
+			continue
+		}
+		if c == '#' && !inString {
+			return line[:i]
+		}
+	}
+	return line
 }
 
 func LoadByName(directory, name string) (Profile, error) {

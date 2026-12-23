@@ -27,6 +27,7 @@ import (
 	"github.com/swsw1005/local-dev-launcher/internal/search"
 	"github.com/swsw1005/local-dev-launcher/internal/state"
 	"github.com/swsw1005/local-dev-launcher/internal/tui"
+	"github.com/swsw1005/local-dev-launcher/internal/webui"
 )
 
 const Version = "0.9.0"
@@ -53,6 +54,7 @@ Commands:
   runtime ...       Search, list, or activate managed runtimes
   init-shell        Configure shared Bash/Zsh PATH and optional banner support
   profile ...       Create, inspect, and rebase user execution profiles
+  ui                Open the local browser profile editor
   tui               Open the interactive task launcher
   help              Show this help
   version           Show the LDR version
@@ -61,6 +63,15 @@ Options:
   -h, --help        Show this help
   -v, --version     Show the LDR version
   -y, --yes         Accepted for script compatibility; initialization is non-blocking
+
+AI agents and scripts:
+  Run from the project directory. Discover task IDs with ldr list --json;
+  inspect saved configurations with ldr profile list and ldr profile show <name>.
+  Use ldr run <task-id-or-profile> --json for captured output and exit status.
+  For long-running tasks, use ldr start <task-id-or-profile>, then
+  ldr ps --json, ldr logs <process-id> --json, and ldr stop <process-id>.
+  Use ldr doctor --json for diagnostics. For managed runtime locations and
+  selection, read ~/.ldr/ldr_runtime_guide.md (or run ldr doctor -h).
 
 On first use, LDR creates .ldr/ in the detected project root without blocking.
 Add .ldr/ to your project's .gitignore; LDR warns but never changes it automatically.
@@ -200,6 +211,18 @@ func (a App) Run(ctx context.Context, args []string, directory string) error {
 		return errors.New("usage: ldr logs <process-id> [--json]")
 	case args[0] == "profile":
 		return a.profile(ctx, directory, args[1:])
+	case args[0] == "ui":
+		if len(args) != 1 {
+			return errors.New("usage: ldr ui")
+		}
+		if err := a.initialize(ctx, directory, false); err != nil {
+			return err
+		}
+		root, err := a.findRoot(directory)
+		if err != nil {
+			return fmt.Errorf("find project root: %w", err)
+		}
+		return webui.Serve(ctx, root, a.out)
 	case len(args) == 1 && args[0] == "tui":
 		return a.launchTUI(ctx, directory)
 	default:

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add `ldr ui`, a local browser-based editor for execution profiles.
+- Explain agent-friendly task discovery, execution, and diagnostics in `ldr --help`.
+- Preserve `#` inside quoted profile values when loading profiles.
+
 ## 0.9.0 — 2026-10-05
 
 - Added replacement suggestions and confirmed rebasing for broken profiles.
