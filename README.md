@@ -103,9 +103,19 @@ ldr ps
 ldr tui
 ldr profile clone gradle.homeops-agent-api.bootRun agent-api-local
 ldr profile list
+ldr -h
+ldr help --web
 ldr --help
 ldr --version
 ```
+
+## Offline usage guide
+
+In an interactive terminal, `ldr -h` prints the command reference and opens an
+offline HTML guide in the default browser. `ldr help --web` opens the guide
+explicitly. The guide is saved in the user cache and does not run a server.
+`ldr --help` and non-interactive or piped `ldr -h` remain text-only, so scripts
+and AI agents can consume help without opening a browser.
 
 ## Project-local state
 

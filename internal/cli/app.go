@@ -15,11 +15,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/term"
+
 	"github.com/swsw1005/local-dev-launcher/internal/agentguidance"
 	"github.com/swsw1005/local-dev-launcher/internal/discovery"
 	"github.com/swsw1005/local-dev-launcher/internal/domain"
 	"github.com/swsw1005/local-dev-launcher/internal/execution"
 	"github.com/swsw1005/local-dev-launcher/internal/gitignore"
+	"github.com/swsw1005/local-dev-launcher/internal/guide"
 	"github.com/swsw1005/local-dev-launcher/internal/process"
 	"github.com/swsw1005/local-dev-launcher/internal/profile"
 	"github.com/swsw1005/local-dev-launcher/internal/project"
@@ -56,11 +59,12 @@ Commands:
   profile ...       Create, inspect, and rebase user execution profiles
   ui                Open the local browser profile editor
   tui               Open the interactive task launcher
-  help              Show this help
+  help [--web]      Show this help or open the offline browser guide
   version           Show the LDR version
 
 Options:
-  -h, --help        Show this help
+  -h                Show help and open the guide in an interactive terminal
+  --help            Show this help as text
   -v, --version     Show the LDR version
   -y, --yes         Accepted for script compatibility; initialization is non-blocking
 
@@ -96,24 +100,28 @@ never changed. Missing or duplicated marker boundaries require manual repair.
 `
 
 type App struct {
-	out      io.Writer
-	errOut   io.Writer
-	git      gitignore.Checker
-	findRoot func(string) (string, error)
-	version  string
-	in       io.Reader
-	terminal bool
+	out            io.Writer
+	errOut         io.Writer
+	git            gitignore.Checker
+	findRoot       func(string) (string, error)
+	version        string
+	in             io.Reader
+	terminal       bool
+	outputTerminal bool
+	openGuide      func() (string, error)
 }
 
 func New(in io.Reader, out, errOut io.Writer) App {
 	return App{
-		in:       in,
-		out:      out,
-		errOut:   errOut,
-		git:      gitignore.CommandChecker{},
-		findRoot: project.FindRoot,
-		version:  Version,
-		terminal: isTerminal(in),
+		in:             in,
+		out:            out,
+		errOut:         errOut,
+		git:            gitignore.CommandChecker{},
+		findRoot:       project.FindRoot,
+		version:        Version,
+		terminal:       isTerminal(in),
+		outputTerminal: isOutputTerminal(out),
+		openGuide:      guide.Open,
 	}
 }
 
@@ -121,8 +129,15 @@ func (a App) Run(ctx context.Context, args []string, directory string) error {
 	switch {
 	case len(args) == 0:
 		return a.launchTUI(ctx, directory)
+	case len(args) == 2 && args[0] == "help" && args[1] == "--web":
+		return a.showGuide()
 	case len(args) == 1 && isHelp(args[0]):
 		fmt.Fprint(a.out, helpText)
+		if args[0] == "-h" && a.terminal && a.outputTerminal {
+			if err := a.showGuide(); err != nil {
+				fmt.Fprintf(a.errOut, "Could not open the browser guide: %v\n", err)
+			}
+		}
 		return nil
 	case len(args) == 1 && isVersion(args[0]):
 		fmt.Fprintf(a.out, "ldr %s\n", a.version)
@@ -1413,6 +1428,18 @@ func isTerminal(in io.Reader) bool {
 	if !ok {
 		return false
 	}
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(file.Fd())
+}
+
+func (a App) showGuide() error {
+	path, err := a.openGuide()
+	if path != "" {
+		fmt.Fprintf(a.out, "Offline guide: %s\n", path)
+	}
+	return err
+}
+
+func isOutputTerminal(out io.Writer) bool {
+	file, ok := out.(*os.File)
+	return ok && isTerminal(file)
 }
