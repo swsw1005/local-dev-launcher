@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Open an offline browser usage guide from interactive `ldr -h` or `ldr help --web`.
+
+- Add `ldr ui`, a local browser-based editor for execution profiles, with quick-start suggestions for discovered Spring Boot, Java test, and Node tasks.
+- Explain agent-friendly task discovery, execution, and diagnostics in `ldr --help`.
+- Preserve `#` inside quoted profile values when loading profiles.
+
 ## 0.9.0 — 2026-10-05
 
 - Added replacement suggestions and confirmed rebasing for broken profiles.

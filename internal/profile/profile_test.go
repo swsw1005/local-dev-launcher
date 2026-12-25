@@ -9,7 +9,7 @@ import (
 
 func TestSaveAndLoadProfile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "backend-local.toml")
-	want := Profile{Version: Version, Name: "backend-local", Extends: "gradle.api.bootRun", EnvFrom: []string{".env.local"}, Env: map[string]string{"SERVER_PORT": "8081"}, PrependArgs: []string{"--stacktrace"}, AppendArgs: []string{"--args=--spring.profiles.active=local"}}
+	want := Profile{Version: Version, Name: "backend-local", Extends: "gradle.api.bootRun", EnvFrom: []string{".env.local"}, Env: map[string]string{"SERVER_PORT": "8081", "TOKEN": `a#b"c`}, PrependArgs: []string{"--stacktrace"}, AppendArgs: []string{"--args=--spring.profiles.active=local"}}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
