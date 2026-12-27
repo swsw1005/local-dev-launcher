@@ -171,3 +171,41 @@ func TestConcurrentEditorsCannotOverwriteEachOther(t *testing.T) {
 		t.Fatalf("concurrent save codes: %v", codes)
 	}
 }
+
+func TestLoadEntriesUsesSingleSnapshot(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "local.toml")
+	old := profile.Profile{Version: profile.Version, Name: "local", Extends: "make.root.serve", Env: map[string]string{"VALUE": "old"}}
+	newer := old
+	newer.Env = map[string]string{"VALUE": "new"}
+	if err := profile.Save(path, old); err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	var snapshot []byte
+	entries, err := loadEntries(root, func(path string) ([]byte, error) {
+		reads++
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		snapshot = append([]byte(nil), b...)
+		if err := profile.Save(path, newer); err != nil {
+			return nil, err
+		}
+		return b, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 || len(entries) != 1 || entries[0].Profile.Env["VALUE"] != "old" || entries[0].Revision != revision(snapshot) {
+		t.Fatalf("reads=%d entries=%#v", reads, entries)
+	}
+	actual, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries[0].Revision == revision(actual) {
+		t.Fatal("expected stale snapshot to be detected")
+	}
+}

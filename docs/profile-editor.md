@@ -18,8 +18,8 @@ logs remain available through existing CLI commands.
 - Unsaved changes prompt before switching profiles. LDR serializes its own
   profile writes and detects changes present when saving begins; concurrent
   writes by external editors cannot be guaranteed safe.
-- Profiles containing empty or multiline arguments or environment-file paths
-  cannot be edited here; use a text editor for these values.
+- Profiles containing empty or multiline arguments or environment-file paths,
+  or multiline environment values, cannot be edited here; use a text editor for these values.
 - A missing base task is labeled and must be replaced before saving.
 
 The dark palette, quiet borders, system typography, and green action color suit a

@@ -41,3 +41,16 @@ func TestFilenameRejectsPathTraversal(t *testing.T) {
 		t.Fatal("expected invalid profile name")
 	}
 }
+
+func TestResolveEnvFileExpandsInDeclarationOrder(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("Z_HOST=localhost\nA_URL=http://${Z_HOST}:8080\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		values, err := ResolveEnv(root, []string{".env"}, nil)
+		if err != nil || values["A_URL"] != "http://localhost:8080" {
+			t.Fatalf("values %v, err %v", values, err)
+		}
+	}
+}

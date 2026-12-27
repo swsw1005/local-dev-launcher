@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -154,29 +155,12 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 			fail(500, err.Error())
 			return
 		}
-		profiles, err := profile.LoadAll(layout.Profiles)
+		entries, err := loadEntries(layout.Profiles, os.ReadFile)
 		if err != nil {
 			fail(500, err.Error())
 			return
 		}
-		type entry struct {
-			Profile  profile.Profile `json:"profile"`
-			Revision string          `json:"revision"`
-		}
-		entries := []entry{}
-		for _, p := range profiles {
-			filename, err := profile.Filename(p.Name)
-			if err != nil {
-				fail(500, err.Error())
-				return
-			}
-			b, err := os.ReadFile(filepath.Join(layout.Profiles, filename))
-			if err != nil {
-				fail(500, err.Error())
-				return
-			}
-			entries = append(entries, entry{p, revision(b)})
-		}
+
 		_ = json.NewEncoder(w).Encode(map[string]any{"project": filepath.Base(s.root), "tasks": result.Tasks, "profiles": entries, "suggestions": suggestedTasks(result.Tasks)})
 	case r.URL.Path == "/api/profile" && r.Method == http.MethodPost:
 		var req saveRequest
@@ -329,4 +313,38 @@ func suggestedTasks(tasks []domain.Task) []suggestedTask {
 		}
 	}
 	return suggestions
+}
+
+// profileEntry binds parsed data to the revision of exactly the same bytes.
+type profileEntry struct {
+	Profile  profile.Profile `json:"profile"`
+	Revision string          `json:"revision"`
+}
+
+func loadEntries(directory string, readFile func(string) ([]byte, error)) ([]profileEntry, error) {
+	paths, err := filepath.Glob(filepath.Join(directory, "*.toml"))
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]profileEntry, 0, len(paths))
+	for _, path := range paths {
+		b, err := readFile(path)
+		if err != nil {
+			return nil, err
+		}
+		p, err := profile.Parse(path, b)
+		if err != nil {
+			return nil, err
+		}
+		filename, err := profile.Filename(p.Name)
+		if err != nil {
+			return nil, err
+		}
+		if filename != filepath.Base(path) {
+			return nil, fmt.Errorf("profile file %q declares a different name %q", filepath.Base(path), p.Name)
+		}
+		entries = append(entries, profileEntry{Profile: p, Revision: revision(b)})
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Profile.Name < entries[j].Profile.Name })
+	return entries, nil
 }
