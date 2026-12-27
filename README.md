@@ -240,8 +240,9 @@ run it with `ldr run <profile-name>` or `ldr start <profile-name>`.
 The editor masks environment values on screen, but profile files still contain
 plain text; keep `.ldr/` out of version control. Saving rewrites the profile in
 LDR's supported format, so custom comments and unsupported fields are not
-preserved. External changes made after opening a profile are detected on save;
-reload the page before editing it again. The editor does not currently run tasks
+preserved. Changes made before saving are checked against the loaded version. LDR serializes
+its own profile writes; simultaneous writes from external editors cannot be
+guaranteed safe. Reload the page after external edits. The editor does not currently run tasks
 or display their logs.
 
 Profiles live in `.ldr/profiles/`, survive discovery refreshes, and extend the

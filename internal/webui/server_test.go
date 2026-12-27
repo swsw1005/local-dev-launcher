@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/swsw1005/local-dev-launcher/internal/domain"
@@ -57,6 +58,17 @@ func TestProfileEditorSecurityAndSave(t *testing.T) {
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil || len(data.Tasks) == 0 {
 		t.Fatalf("tasks: %s %v", w.Body.String(), err)
+	}
+	conflict := profile.Profile{Version: profile.Version, Name: data.Tasks[0].ID, Extends: data.Tasks[0].ID}
+	if got := request("POST", "/api/profile", s.token, "", saveRequest{Profile: conflict, New: true}).Code; got != http.StatusConflict {
+		t.Fatalf("task name conflict: %d", got)
+	}
+	if err := state.WriteJSON(filepath.Join(state.NewLayout(root).State, "aliases.json"), map[string]string{"shortcut": data.Tasks[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	conflict.Name = "shortcut"
+	if got := request("POST", "/api/profile", s.token, "", saveRequest{Profile: conflict, New: true}).Code; got != http.StatusConflict {
+		t.Fatalf("alias name conflict: %d", got)
 	}
 	p := profile.Profile{Version: profile.Version, Name: "local", Extends: data.Tasks[0].ID, Env: map[string]string{"MODE": "dev"}, AppendArgs: []string{"--debug"}}
 	w = request("POST", "/api/profile", s.token, "", saveRequest{Profile: p, New: true})
@@ -115,5 +127,47 @@ func TestSuggestedTasksUseOnlyDiscoveredCommonCommands(t *testing.T) {
 	}
 	if got := suggestedTasks(nil); len(got) != 0 {
 		t.Fatalf("empty tasks: %#v", got)
+	}
+}
+
+func TestConcurrentEditorsCannotOverwriteEachOther(t *testing.T) {
+	root := t.TempDir()
+	layout := state.NewLayout(root)
+	if err := layout.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Makefile"), []byte("serve:\n\t@echo hello\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p := profile.Profile{Version: profile.Version, Name: "local", Extends: "make.root.serve"}
+	path := filepath.Join(layout.Profiles, "local.toml")
+	if err := profile.Save(path, p); err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := revision(contents)
+	servers := []*server{{root: root, host: "127.0.0.1:1234", token: "secret"}, {root: root, host: "127.0.0.1:1234", token: "secret"}}
+	codes := make([]int, 2)
+	var wg sync.WaitGroup
+	for i := range servers {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			q := p
+			q.Env = map[string]string{"VALUE": string(rune('A' + i))}
+			body, _ := json.Marshal(saveRequest{Profile: q, Revision: rev})
+			req := httptest.NewRequest("POST", "http://127.0.0.1:1234/api/profile", bytes.NewReader(body))
+			req.Header.Set("X-LDR-Token", "secret")
+			w := httptest.NewRecorder()
+			servers[i].ServeHTTP(w, req)
+			codes[i] = w.Code
+		}(i)
+	}
+	wg.Wait()
+	if !((codes[0] == 200 && codes[1] == 409) || (codes[0] == 409 && codes[1] == 200)) {
+		t.Fatalf("concurrent save codes: %v", codes)
 	}
 }

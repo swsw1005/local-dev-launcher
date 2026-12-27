@@ -15,8 +15,11 @@ logs remain available through existing CLI commands.
 - The editor groups configuration into general settings, environment, and
   arguments. Task IDs remain visible to disambiguate similar task names.
 - Environment values start masked; the user can reveal an individual value.
-- Unsaved changes prompt before switching profiles. A changed file produces a
-  conflict instead of silently replacing another edit.
+- Unsaved changes prompt before switching profiles. LDR serializes its own
+  profile writes and detects changes present when saving begins; concurrent
+  writes by external editors cannot be guaranteed safe.
+- Profiles containing empty or multiline arguments or environment-file paths
+  cannot be edited here; use a text editor for these values.
 - A missing base task is labeled and must be replaced before saving.
 
 The dark palette, quiet borders, system typography, and green action color suit a

@@ -207,6 +207,21 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 			fail(500, err.Error())
 			return
 		}
+		aliases, aliasErr := state.ReadJSON[map[string]string](filepath.Join(layout.State, "aliases.json"))
+		if aliasErr != nil && !errors.Is(aliasErr, os.ErrNotExist) {
+			fail(500, "Cannot check existing aliases: "+aliasErr.Error())
+			return
+		}
+		if _, exists := aliases[p.Name]; exists {
+			fail(409, "Profile name conflicts with an existing alias")
+			return
+		}
+		for _, t := range result.Tasks {
+			if t.ID == p.Name {
+				fail(409, "Profile name conflicts with an existing task ID")
+				return
+			}
+		}
 		found := false
 		for _, t := range result.Tasks {
 			if t.ID == p.Extends {
@@ -219,53 +234,69 @@ func (s *server) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		path := filepath.Join(layout.Profiles, filename)
-		info, err := os.Lstat(path)
-		if err == nil {
-			if !info.Mode().IsRegular() {
-				fail(400, "Profile is not a regular file")
-				return
+		lockErr := profile.WithLock(path, func() error {
+			info, err := os.Lstat(path)
+			if err == nil {
+				if !info.Mode().IsRegular() {
+					fail(400, "Profile is not a regular file")
+					return nil
+				}
+				if req.New {
+					fail(409, "A profile with this name already exists")
+					return nil
+				}
+				b, e := os.ReadFile(path)
+				if e != nil {
+					fail(500, e.Error())
+					return nil
+				}
+				if revision(b) != req.Revision {
+					fail(409, "Profile changed on disk. Reload before saving.")
+					return nil
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				fail(500, err.Error())
+				return nil
+			} else if !req.New {
+				fail(409, "Profile no longer exists")
+				return nil
 			}
-			if req.New {
-				fail(409, "A profile with this name already exists")
-				return
+			temp, err := os.CreateTemp(layout.Profiles, ".profile-*.tmp")
+			if err != nil {
+				fail(500, err.Error())
+				return nil
 			}
-			b, e := os.ReadFile(path)
-			if e != nil {
-				fail(500, e.Error())
-				return
+			tmp := temp.Name()
+			_ = temp.Close()
+			defer os.Remove(tmp)
+			defer os.Remove(tmp + ".lock")
+			if err = profile.Save(tmp, p); err == nil {
+				if req.New {
+					err = os.Link(tmp, path)
+					if errors.Is(err, os.ErrExist) {
+						fail(409, "A profile with this name already exists")
+						return nil
+					}
+				} else {
+					err = os.Rename(tmp, path)
+				}
 			}
-			if revision(b) != req.Revision {
-				fail(409, "Profile changed on disk. Reload before saving.")
-				return
+			if err != nil {
+				fail(500, err.Error())
+				return nil
 			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			fail(500, err.Error())
-			return
-		} else if !req.New {
-			fail(409, "Profile no longer exists")
-			return
-		}
-		temp, err := os.CreateTemp(layout.Profiles, ".profile-*.tmp")
-		if err != nil {
-			fail(500, err.Error())
-			return
-		}
-		tmp := temp.Name()
-		_ = temp.Close()
-		defer os.Remove(tmp)
-		if err = profile.Save(tmp, p); err == nil {
-			err = os.Rename(tmp, path)
-		}
-		if err != nil {
-			fail(500, err.Error())
+			b, err := os.ReadFile(path)
+			if err != nil {
+				fail(500, err.Error())
+				return nil
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{"revision": revision(b)})
+			return nil
+		})
+		if lockErr != nil {
+			fail(500, lockErr.Error())
 			return
 		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			fail(500, err.Error())
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"revision": revision(b)})
 	default:
 		fail(404, "Not found")
 	}

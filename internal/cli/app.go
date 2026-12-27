@@ -1156,10 +1156,6 @@ func (a App) profile(ctx context.Context, directory string, args []string) error
 		if len(args) != 4 || args[3] != "--yes" {
 			return errors.New("usage: ldr profile rebase <profile-name> <task-id> --yes")
 		}
-		loaded, err := profile.LoadByName(layout.Profiles, args[1])
-		if err != nil {
-			return err
-		}
 		result, err := discovery.LoadOrDiscover(root, layout, false)
 		if err != nil {
 			return err
@@ -1167,19 +1163,23 @@ func (a App) profile(ctx context.Context, directory string, args []string) error
 		if !hasTask(result.Tasks, args[2]) {
 			return fmt.Errorf("replacement task %q was not found; run `ldr list`", args[2])
 		}
-		old := loaded.Extends
-		loaded.Extends = args[2]
-		filename, err := profile.Filename(loaded.Name)
+		filename, err := profile.Filename(args[1])
 		if err != nil {
-			return fmt.Errorf("invalid profile name in %q: %w", args[1], err)
-		}
-		if loaded.Name != args[1] {
-			return fmt.Errorf("profile file %q declares a different name %q", args[1], loaded.Name)
-		}
-		if err := profile.Save(filepath.Join(layout.Profiles, filename), loaded); err != nil {
 			return err
 		}
-		fmt.Fprintf(a.out, "Rebased profile %q: %s -> %s\n", loaded.Name, old, loaded.Extends)
+		var old string
+		err = profile.Update(filepath.Join(layout.Profiles, filename), func(loaded profile.Profile) (profile.Profile, error) {
+			if loaded.Name != args[1] {
+				return loaded, fmt.Errorf("profile file %q declares a different name %q", args[1], loaded.Name)
+			}
+			old = loaded.Extends
+			loaded.Extends = args[2]
+			return loaded, nil
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(a.out, "Rebased profile %q: %s -> %s\n", args[1], old, args[2])
 		return nil
 	default:
 		return fmt.Errorf("unknown profile command %q", args[0])

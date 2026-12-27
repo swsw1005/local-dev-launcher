@@ -42,19 +42,42 @@ func Create(directory, name, taskID string) (Profile, error) {
 		return Profile{}, err
 	}
 	path := filepath.Join(directory, filename)
-	if _, err := os.Lstat(path); err == nil {
-		return Profile{}, fmt.Errorf("profile %q already exists", name)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	created := Profile{Version: Version, Name: name, Extends: taskID, Env: map[string]string{}}
+	err = WithLock(path, func() error {
+		if _, err := os.Lstat(path); err == nil {
+			return fmt.Errorf("profile %q already exists", name)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return saveUnlocked(path, created)
+	})
+	if err != nil {
 		return Profile{}, err
 	}
-	profile := Profile{Version: Version, Name: name, Extends: taskID, Env: map[string]string{}}
-	if err := Save(path, profile); err != nil {
-		return Profile{}, err
-	}
+	profile := created
 	return profile, nil
 }
 
 func Save(path string, profile Profile) error {
+	return WithLock(path, func() error { return saveUnlocked(path, profile) })
+}
+
+// Update holds the profile lock while loading and changing a profile.
+func Update(path string, change func(Profile) (Profile, error)) error {
+	return WithLock(path, func() error {
+		current, err := Load(path)
+		if err != nil {
+			return err
+		}
+		updated, err := change(current)
+		if err != nil {
+			return err
+		}
+		return saveUnlocked(path, updated)
+	})
+}
+
+func saveUnlocked(path string, profile Profile) error {
 	if profile.Version == 0 {
 		profile.Version = Version
 	}
