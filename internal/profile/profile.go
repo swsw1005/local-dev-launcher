@@ -117,6 +117,12 @@ func Load(path string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
+	return Parse(path, contents)
+}
+
+// Parse decodes a profile from a single file snapshot; path is used for errors.
+func Parse(path string, contents []byte) (Profile, error) {
+	var err error
 	profile := Profile{Env: map[string]string{}}
 	section := ""
 	for number, rawLine := range strings.Split(string(contents), "\n") {
@@ -263,8 +269,8 @@ func ResolveEnv(root string, envFrom []string, overrides map[string]string) (map
 		if err != nil {
 			return nil, err
 		}
-		for key, value := range loaded {
-			values[key] = os.Expand(value, lookup)
+		for _, item := range loaded {
+			values[item.key] = os.Expand(item.value, lookup)
 		}
 	}
 	for key, value := range overrides {
@@ -273,12 +279,14 @@ func ResolveEnv(root string, envFrom []string, overrides map[string]string) (map
 	return values, nil
 }
 
-func loadEnvFile(path string) (map[string]string, error) {
+type envEntry struct{ key, value string }
+
+func loadEnvFile(path string) ([]envEntry, error) {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("load env file %s: %w", path, err)
 	}
-	values := make(map[string]string)
+	values := []envEntry{}
 	for number, rawLine := range strings.Split(string(contents), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -304,7 +312,7 @@ func loadEnvFile(path string) (map[string]string, error) {
 		} else if comment := strings.Index(value, " #"); comment >= 0 {
 			value = strings.TrimSpace(value[:comment])
 		}
-		values[key] = value
+		values = append(values, envEntry{key: key, value: value})
 	}
 	return values, nil
 }
