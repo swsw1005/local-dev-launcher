@@ -15,11 +15,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/term"
+
 	"github.com/swsw1005/local-dev-launcher/internal/agentguidance"
 	"github.com/swsw1005/local-dev-launcher/internal/discovery"
 	"github.com/swsw1005/local-dev-launcher/internal/domain"
 	"github.com/swsw1005/local-dev-launcher/internal/execution"
 	"github.com/swsw1005/local-dev-launcher/internal/gitignore"
+	"github.com/swsw1005/local-dev-launcher/internal/guide"
 	"github.com/swsw1005/local-dev-launcher/internal/process"
 	"github.com/swsw1005/local-dev-launcher/internal/profile"
 	"github.com/swsw1005/local-dev-launcher/internal/project"
@@ -27,9 +30,10 @@ import (
 	"github.com/swsw1005/local-dev-launcher/internal/search"
 	"github.com/swsw1005/local-dev-launcher/internal/state"
 	"github.com/swsw1005/local-dev-launcher/internal/tui"
+	"github.com/swsw1005/local-dev-launcher/internal/webui"
 )
 
-const Version = "0.9.0"
+const Version = "0.10.0"
 
 const helpText = `Local Dev Runner (LDR)
 
@@ -53,14 +57,25 @@ Commands:
   runtime ...       Search, list, or activate managed runtimes
   init-shell        Configure shared Bash/Zsh PATH and optional banner support
   profile ...       Create, inspect, and rebase user execution profiles
+  ui                Open the local browser profile editor
   tui               Open the interactive task launcher
-  help              Show this help
+  help [--web]      Show this help or open the offline browser guide
   version           Show the LDR version
 
 Options:
-  -h, --help        Show this help
+  -h                Show help and open the guide in an interactive terminal
+  --help            Show this help as text
   -v, --version     Show the LDR version
   -y, --yes         Accepted for script compatibility; initialization is non-blocking
+
+AI agents and scripts:
+  Run from the project directory. Discover task IDs with ldr list --json;
+  inspect saved configurations with ldr profile list and ldr profile show <name>.
+  Use ldr run <task-id-or-profile> --json for captured output and exit status.
+  For long-running tasks, use ldr start <task-id-or-profile>, then
+  ldr ps --json, ldr logs <process-id> --json, and ldr stop <process-id>.
+  Use ldr doctor --json for diagnostics. For managed runtime locations and
+  selection, read ~/.ldr/ldr_runtime_guide.md (or run ldr doctor -h).
 
 On first use, LDR creates .ldr/ in the detected project root without blocking.
 Add .ldr/ to your project's .gitignore; LDR warns but never changes it automatically.
@@ -85,24 +100,28 @@ never changed. Missing or duplicated marker boundaries require manual repair.
 `
 
 type App struct {
-	out      io.Writer
-	errOut   io.Writer
-	git      gitignore.Checker
-	findRoot func(string) (string, error)
-	version  string
-	in       io.Reader
-	terminal bool
+	out            io.Writer
+	errOut         io.Writer
+	git            gitignore.Checker
+	findRoot       func(string) (string, error)
+	version        string
+	in             io.Reader
+	terminal       bool
+	outputTerminal bool
+	openGuide      func() (string, error)
 }
 
 func New(in io.Reader, out, errOut io.Writer) App {
 	return App{
-		in:       in,
-		out:      out,
-		errOut:   errOut,
-		git:      gitignore.CommandChecker{},
-		findRoot: project.FindRoot,
-		version:  Version,
-		terminal: isTerminal(in),
+		in:             in,
+		out:            out,
+		errOut:         errOut,
+		git:            gitignore.CommandChecker{},
+		findRoot:       project.FindRoot,
+		version:        Version,
+		terminal:       isTerminal(in),
+		outputTerminal: isOutputTerminal(out),
+		openGuide:      guide.Open,
 	}
 }
 
@@ -110,8 +129,15 @@ func (a App) Run(ctx context.Context, args []string, directory string) error {
 	switch {
 	case len(args) == 0:
 		return a.launchTUI(ctx, directory)
+	case len(args) == 2 && args[0] == "help" && args[1] == "--web":
+		return a.showGuide()
 	case len(args) == 1 && isHelp(args[0]):
 		fmt.Fprint(a.out, helpText)
+		if args[0] == "-h" && a.terminal && a.outputTerminal {
+			if err := a.showGuide(); err != nil {
+				fmt.Fprintf(a.errOut, "Could not open the browser guide: %v\n", err)
+			}
+		}
 		return nil
 	case len(args) == 1 && isVersion(args[0]):
 		fmt.Fprintf(a.out, "ldr %s\n", a.version)
@@ -200,6 +226,18 @@ func (a App) Run(ctx context.Context, args []string, directory string) error {
 		return errors.New("usage: ldr logs <process-id> [--json]")
 	case args[0] == "profile":
 		return a.profile(ctx, directory, args[1:])
+	case args[0] == "ui":
+		if len(args) != 1 {
+			return errors.New("usage: ldr ui")
+		}
+		if err := a.initialize(ctx, directory, false); err != nil {
+			return err
+		}
+		root, err := a.findRoot(directory)
+		if err != nil {
+			return fmt.Errorf("find project root: %w", err)
+		}
+		return webui.Serve(ctx, root, a.out)
 	case len(args) == 1 && args[0] == "tui":
 		return a.launchTUI(ctx, directory)
 	default:
@@ -1118,10 +1156,6 @@ func (a App) profile(ctx context.Context, directory string, args []string) error
 		if len(args) != 4 || args[3] != "--yes" {
 			return errors.New("usage: ldr profile rebase <profile-name> <task-id> --yes")
 		}
-		loaded, err := profile.LoadByName(layout.Profiles, args[1])
-		if err != nil {
-			return err
-		}
 		result, err := discovery.LoadOrDiscover(root, layout, false)
 		if err != nil {
 			return err
@@ -1129,19 +1163,23 @@ func (a App) profile(ctx context.Context, directory string, args []string) error
 		if !hasTask(result.Tasks, args[2]) {
 			return fmt.Errorf("replacement task %q was not found; run `ldr list`", args[2])
 		}
-		old := loaded.Extends
-		loaded.Extends = args[2]
-		filename, err := profile.Filename(loaded.Name)
+		filename, err := profile.Filename(args[1])
 		if err != nil {
-			return fmt.Errorf("invalid profile name in %q: %w", args[1], err)
-		}
-		if loaded.Name != args[1] {
-			return fmt.Errorf("profile file %q declares a different name %q", args[1], loaded.Name)
-		}
-		if err := profile.Save(filepath.Join(layout.Profiles, filename), loaded); err != nil {
 			return err
 		}
-		fmt.Fprintf(a.out, "Rebased profile %q: %s -> %s\n", loaded.Name, old, loaded.Extends)
+		var old string
+		err = profile.Update(filepath.Join(layout.Profiles, filename), func(loaded profile.Profile) (profile.Profile, error) {
+			if loaded.Name != args[1] {
+				return loaded, fmt.Errorf("profile file %q declares a different name %q", args[1], loaded.Name)
+			}
+			old = loaded.Extends
+			loaded.Extends = args[2]
+			return loaded, nil
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(a.out, "Rebased profile %q: %s -> %s\n", args[1], old, args[2])
 		return nil
 	default:
 		return fmt.Errorf("unknown profile command %q", args[0])
@@ -1390,6 +1428,18 @@ func isTerminal(in io.Reader) bool {
 	if !ok {
 		return false
 	}
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return term.IsTerminal(file.Fd())
+}
+
+func (a App) showGuide() error {
+	path, err := a.openGuide()
+	if path != "" {
+		fmt.Fprintf(a.out, "Offline guide: %s\n", path)
+	}
+	return err
+}
+
+func isOutputTerminal(out io.Writer) bool {
+	file, ok := out.(*os.File)
+	return ok && isTerminal(file)
 }

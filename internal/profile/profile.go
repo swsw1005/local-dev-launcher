@@ -42,19 +42,42 @@ func Create(directory, name, taskID string) (Profile, error) {
 		return Profile{}, err
 	}
 	path := filepath.Join(directory, filename)
-	if _, err := os.Lstat(path); err == nil {
-		return Profile{}, fmt.Errorf("profile %q already exists", name)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	created := Profile{Version: Version, Name: name, Extends: taskID, Env: map[string]string{}}
+	err = WithLock(path, func() error {
+		if _, err := os.Lstat(path); err == nil {
+			return fmt.Errorf("profile %q already exists", name)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return saveUnlocked(path, created)
+	})
+	if err != nil {
 		return Profile{}, err
 	}
-	profile := Profile{Version: Version, Name: name, Extends: taskID, Env: map[string]string{}}
-	if err := Save(path, profile); err != nil {
-		return Profile{}, err
-	}
+	profile := created
 	return profile, nil
 }
 
 func Save(path string, profile Profile) error {
+	return WithLock(path, func() error { return saveUnlocked(path, profile) })
+}
+
+// Update holds the profile lock while loading and changing a profile.
+func Update(path string, change func(Profile) (Profile, error)) error {
+	return WithLock(path, func() error {
+		current, err := Load(path)
+		if err != nil {
+			return err
+		}
+		updated, err := change(current)
+		if err != nil {
+			return err
+		}
+		return saveUnlocked(path, updated)
+	})
+}
+
+func saveUnlocked(path string, profile Profile) error {
 	if profile.Version == 0 {
 		profile.Version = Version
 	}
@@ -94,10 +117,16 @@ func Load(path string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
+	return Parse(path, contents)
+}
+
+// Parse decodes a profile from a single file snapshot; path is used for errors.
+func Parse(path string, contents []byte) (Profile, error) {
+	var err error
 	profile := Profile{Env: map[string]string{}}
 	section := ""
 	for number, rawLine := range strings.Split(string(contents), "\n") {
-		line := strings.TrimSpace(strings.SplitN(rawLine, "#", 2)[0])
+		line := strings.TrimSpace(stripComment(rawLine))
 		if line == "" {
 			continue
 		}
@@ -160,6 +189,29 @@ func Load(path string) (Profile, error) {
 	return profile, nil
 }
 
+// stripComment preserves hash characters inside quoted TOML values.
+func stripComment(line string) string {
+	inString, escaped := false, false
+	for i, c := range line {
+		if escaped {
+			escaped = false
+			continue
+		}
+		if inString && c == '\\' {
+			escaped = true
+			continue
+		}
+		if c == '"' {
+			inString = !inString
+			continue
+		}
+		if c == '#' && !inString {
+			return line[:i]
+		}
+	}
+	return line
+}
+
 func LoadByName(directory, name string) (Profile, error) {
 	filename, err := Filename(name)
 	if err != nil {
@@ -217,8 +269,8 @@ func ResolveEnv(root string, envFrom []string, overrides map[string]string) (map
 		if err != nil {
 			return nil, err
 		}
-		for key, value := range loaded {
-			values[key] = os.Expand(value, lookup)
+		for _, item := range loaded {
+			values[item.key] = os.Expand(item.value, lookup)
 		}
 	}
 	for key, value := range overrides {
@@ -227,12 +279,14 @@ func ResolveEnv(root string, envFrom []string, overrides map[string]string) (map
 	return values, nil
 }
 
-func loadEnvFile(path string) (map[string]string, error) {
+type envEntry struct{ key, value string }
+
+func loadEnvFile(path string) ([]envEntry, error) {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("load env file %s: %w", path, err)
 	}
-	values := make(map[string]string)
+	values := []envEntry{}
 	for number, rawLine := range strings.Split(string(contents), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -258,7 +312,7 @@ func loadEnvFile(path string) (map[string]string, error) {
 		} else if comment := strings.Index(value, " #"); comment >= 0 {
 			value = strings.TrimSpace(value[:comment])
 		}
-		values[key] = value
+		values = append(values, envEntry{key: key, value: value})
 	}
 	return values, nil
 }

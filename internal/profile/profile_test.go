@@ -9,7 +9,7 @@ import (
 
 func TestSaveAndLoadProfile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "backend-local.toml")
-	want := Profile{Version: Version, Name: "backend-local", Extends: "gradle.api.bootRun", EnvFrom: []string{".env.local"}, Env: map[string]string{"SERVER_PORT": "8081"}, PrependArgs: []string{"--stacktrace"}, AppendArgs: []string{"--args=--spring.profiles.active=local"}}
+	want := Profile{Version: Version, Name: "backend-local", Extends: "gradle.api.bootRun", EnvFrom: []string{".env.local"}, Env: map[string]string{"SERVER_PORT": "8081", "TOKEN": `a#b"c`}, PrependArgs: []string{"--stacktrace"}, AppendArgs: []string{"--args=--spring.profiles.active=local"}}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}
@@ -39,5 +39,18 @@ func TestResolveEnvFilesAndOverrides(t *testing.T) {
 func TestFilenameRejectsPathTraversal(t *testing.T) {
 	if _, err := Filename("../unsafe"); err == nil {
 		t.Fatal("expected invalid profile name")
+	}
+}
+
+func TestResolveEnvFileExpandsInDeclarationOrder(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("Z_HOST=localhost\nA_URL=http://${Z_HOST}:8080\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		values, err := ResolveEnv(root, []string{".env"}, nil)
+		if err != nil || values["A_URL"] != "http://localhost:8080" {
+			t.Fatalf("values %v, err %v", values, err)
+		}
 	}
 }

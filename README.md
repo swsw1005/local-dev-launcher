@@ -1,4 +1,4 @@
-# Local Dev Runner (LDR) 0.9.0
+# Local Dev Runner (LDR) 0.10.0
 
 Local Dev Runner is a terminal-first local development runner. It is designed
 to discover project tasks and provide one execution model for developers,
@@ -10,7 +10,7 @@ Discover → Resolve → Run → Manage
 
 ## Status
 
-The 0.9.0 CLI provides:
+The 0.10.0 CLI provides:
 
 - `ldr init` to create isolated project-local state
 - Git ignore detection and a clear warning for unignored `.ldr/` directories
@@ -62,8 +62,8 @@ then extract and install it:
 
 ```bash
 # Apple Silicon (M1/M2/M3/M4)
-gh release download v0.9.0 --repo swsw1005/local-dev-launcher --pattern 'ldr_0.9.0_darwin_arm64.tar.gz'
-tar -xzf ldr_0.9.0_darwin_arm64.tar.gz
+gh release download v0.10.0 --repo swsw1005/local-dev-launcher --pattern 'ldr_0.10.0_darwin_arm64.tar.gz'
+tar -xzf ldr_0.10.0_darwin_arm64.tar.gz
 install -m 0755 ldr "$HOME/bin/ldr"
 ```
 
@@ -103,9 +103,19 @@ ldr ps
 ldr tui
 ldr profile clone gradle.homeops-agent-api.bootRun agent-api-local
 ldr profile list
+ldr -h
+ldr help --web
 ldr --help
 ldr --version
 ```
+
+## Offline usage guide
+
+In an interactive terminal, `ldr -h` prints the command reference and opens an
+offline HTML guide in the default browser. `ldr help --web` opens the guide
+explicitly. The guide is saved in the user cache and does not run a server.
+`ldr --help` and non-interactive or piped `ldr -h` remain text-only, so scripts
+and AI agents can consume help without opening a browser.
 
 ## Project-local state
 
@@ -217,6 +227,23 @@ ldr profile clone gradle.homeops-agent-api.bootRun agent-api-local
 ldr profile show agent-api-local
 ldr run agent-api-local
 ```
+
+For a visual editor, run `ldr ui` from the project. LDR opens a browser at a
+loopback-only address; keep the terminal open while editing and press Ctrl+C to
+stop the local server. Create a profile from a discovered task, or select an
+existing one to edit environment files, variables, and arguments. Quick start
+suggests discovered Spring Boot run, Java test, and Node start/dev/test tasks;
+select one to prefill a new profile. Node suggestions appear only when the
+corresponding script is present. Save the profile, then
+run it with `ldr run <profile-name>` or `ldr start <profile-name>`.
+
+The editor masks environment values on screen, but profile files still contain
+plain text; keep `.ldr/` out of version control. Saving rewrites the profile in
+LDR's supported format, so custom comments and unsupported fields are not
+preserved. Changes made before saving are checked against the loaded version. LDR serializes
+its own profile writes; simultaneous writes from external editors cannot be
+guaranteed safe. Reload the page after external edits. The editor does not currently run tasks
+or display their logs.
 
 Profiles live in `.ldr/profiles/`, survive discovery refreshes, and extend the
 base task rather than duplicating its command. Profile TOML supports
