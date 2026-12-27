@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -146,7 +147,7 @@ func TestHelpAndVersion(t *testing.T) {
 	if err := app.Run(context.Background(), []string{"--help"}, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Usage:") {
+	if !strings.Contains(out.String(), "Usage:") || !strings.Contains(out.String(), "AI agents and scripts:") || !strings.Contains(out.String(), "ldr list --json") {
 		t.Fatalf("help = %q", out.String())
 	}
 	out.Reset()
@@ -476,5 +477,52 @@ func TestProfileCloneAndList(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "frontend-local\tnode.root.dev\tREADY") {
 		t.Fatalf("output = %q", out.String())
+	}
+}
+
+func TestHelpOpensGuideOnlyForInteractiveShortHelp(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		args                []string
+		inputTTY, outputTTY bool
+		wantCalls           int
+	}{
+		{"interactive short help", []string{"-h"}, true, true, 1},
+		{"piped help", []string{"-h"}, true, false, 0},
+		{"noninteractive help", []string{"-h"}, false, true, 0},
+		{"long help", []string{"--help"}, true, true, 0},
+		{"explicit guide", []string{"help", "--web"}, false, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			app := New(strings.NewReader(""), &out, &errOut)
+			app.terminal = tc.inputTTY
+			app.outputTerminal = tc.outputTTY
+			calls := 0
+			app.openGuide = func() (string, error) { calls++; return "/tmp/guide.html", nil }
+			if err := app.Run(context.Background(), tc.args, t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			if calls != tc.wantCalls {
+				t.Fatalf("opened guide %d times, want %d", calls, tc.wantCalls)
+			}
+			if tc.args[0] == "-h" && !strings.Contains(out.String(), "AI agents and scripts:") {
+				t.Fatal("missing text help")
+			}
+		})
+	}
+}
+
+func TestInteractiveHelpStillSucceedsWhenGuideCannotOpen(t *testing.T) {
+	var out, errOut bytes.Buffer
+	app := New(strings.NewReader(""), &out, &errOut)
+	app.terminal = true
+	app.outputTerminal = true
+	app.openGuide = func() (string, error) { return "/tmp/guide.html", errors.New("browser unavailable") }
+	if err := app.Run(context.Background(), []string{"-h"}, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "/tmp/guide.html") || !strings.Contains(errOut.String(), "browser unavailable") {
+		t.Fatalf("out %q, err %q", out.String(), errOut.String())
 	}
 }
