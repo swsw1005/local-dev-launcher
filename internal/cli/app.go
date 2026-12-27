@@ -33,7 +33,7 @@ import (
 	"github.com/swsw1005/local-dev-launcher/internal/webui"
 )
 
-const Version = "0.9.0"
+const Version = "0.10.0"
 
 const helpText = `Local Dev Runner (LDR)
 
